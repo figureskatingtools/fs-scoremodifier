@@ -5,6 +5,7 @@ replaced by fakes that serve scripted responses per (host, path).
 """
 
 import http.client
+import json
 import shutil
 import socket
 import ssl
@@ -14,6 +15,9 @@ import time
 
 import pytest
 
+from conftest import call, make_request
+
+import function_app as fa
 from scoremodifier import index_meta as im
 
 ALLOWED = ["www.figureskatingresults.fi", "figureskatingresults.fi"]
@@ -304,6 +308,76 @@ def test_cli_mode_still_enforces_https_and_public_addresses(net):
         im.fetch_index_html("https://intranet.local/index.htm", allowed_hosts=None)
     with pytest.raises(im.IndexUrlRejected):
         im.fetch_index_html("ftp://intranet.local/index.htm", allowed_hosts=None)
+
+
+# ── the Function App's own allow-list ─────────────────────────────────────────
+#
+# Every other test here passes its own list. These go through the parse_index
+# handler, so they hold the *deployed* defaults (function_app.INDEX_ALLOWED_HOSTS)
+# to the result sites the federation's competition calendar links to.
+
+FSM_INDEX = b"""<html><head><title>Club Cup 2026</title></head><body>
+<table><tr><td class="caption3">Club / CLB</td></tr>
+<tr><td class="caption3">Ice Hall, Town</td></tr>
+<tr><td class="caption3">15.11.2026</td></tr></table>
+<table><tr><td class="CellLeft"><a href="CAT001RS.htm">Seniorit</a></td><td>Final</td></tr></table>
+</body></html>"""
+CLUB_SITE_DNS = {"tsalonen.net": [PUBLIC_IP], "www.tsalonen.net": [PUBLIC_IP]}
+
+
+def _parse_index(url):
+    resp = call(fa.parse_index, make_request("parse_index", method="GET", params={"url": url}))
+    return resp, (json.loads(resp.get_body()) if resp.status_code == 200 else None)
+
+
+@pytest.mark.parametrize("host, path", [
+    ("www.figureskatingresults.fi", "/results/2627/X/index.htm"),
+    ("figureskatingresults.fi", "/results/2627/X/index.htm"),
+    ("tsalonen.net", "/isucalc/2627x/"),             # a directory link, as pasted from the calendar
+    ("tsalonen.net", "/isucalc/2627x/index.htm"),
+    ("www.tsalonen.net", "/isucalc/2627x/"),
+])
+def test_deployed_allow_list_fetches_the_calendar_result_sites(net, host, path):
+    net.dns.update(CLUB_SITE_DNS)
+    net.serve(host, path, body=FSM_INDEX)
+    resp, body = _parse_index(f"https://{host}{path}")
+    assert resp.status_code == 200, resp.get_body()
+    assert body["competition"] == "Club Cup 2026" and body["date"] == "15.11.2026"
+    assert body["categories"] == [{"name": "Seniorit", "catFile": "CAT001RS.htm"}]
+    assert [(h, p, t) for _, h, p, _ip, t, _hd in net.requests] == [(host, 443, path)]
+
+
+def test_deployed_allow_list_follows_a_club_site_redirect(net):
+    # A pasted http:// directory link: upgraded, then the site's own
+    # trailing-slash / www redirect — both names are on the list.
+    net.dns.update(CLUB_SITE_DNS)
+    net.serve("tsalonen.net", "/isucalc/2627x", 301, headers={"Location": "https://www.tsalonen.net/isucalc/2627x/"})
+    net.serve("www.tsalonen.net", "/isucalc/2627x/", body=FSM_INDEX)
+    resp, body = _parse_index("http://tsalonen.net/isucalc/2627x")
+    assert resp.status_code == 200, resp.get_body()
+    assert body["competition"] == "Club Cup 2026"
+    assert [(h, p) for _, h, p, *_ in net.requests] == [("tsalonen.net", 443), ("www.tsalonen.net", 443)]
+
+
+@pytest.mark.parametrize("url", [
+    "http://juhani.exdecfinland.org/~club/20261128-Cup/",   # self-signed certificate: not offered
+    "https://mail.tsalonen.net/isucalc/2627x/",             # another name on the same server
+    "https://tsalonen.net.evil.example/isucalc/2627x/",
+    "https://tsalonen.net:8443/isucalc/2627x/",
+    "http://tsalonen.net:8080/isucalc/2627x/",
+])
+def test_other_sites_are_refused_with_the_supported_sites_named(net, url):
+    net.dns.update(CLUB_SITE_DNS)
+    resp, _ = _parse_index(url)
+    assert resp.status_code == 400
+    # One fixed text whatever was pasted: it lists the allow-list, not the input.
+    assert resp.get_body().decode() == fa.INDEX_URL_REJECTED_MESSAGE
+    assert net.requests == []
+
+
+def test_rejection_message_names_each_supported_site_once():
+    assert fa._index_site_names(["www.a.fi", "a.fi", "B.net", "www.b.net", "www.c.org"]) == ["a.fi", "b.net", "c.org"]
+    assert fa.INDEX_URL_REJECTED_MESSAGE.endswith("one of these sites: figureskatingresults.fi, tsalonen.net.")
 
 
 # ── deadline, address fallback (review follow-ups) ────────────────────────────

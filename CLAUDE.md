@@ -125,7 +125,9 @@ Four pieces:
    only such a single segment too. Both generators **require** a **`platformId`** query param (the
    site's active competition GUID; normalized; missing/malformed → 400 `platform_id_required`),
    stored as `PlatformId` on the row — see *Retention* below. **`parse_index`** (GET `?url=`) fetches + parses the competition
-   index.htm (SSRF-guarded to `INDEX_ALLOWED_HOSTS`, default `figureskatingresults.fi`) → name/date/venue
+   index.htm (SSRF-guarded to `INDEX_ALLOWED_HOSTS`; default = the federation calendar's result sites with
+   valid HTTPS, `figureskatingresults.fi` and `tsalonen.net`, each with its `www.` name — the calendar's
+   third site, `juhani.exdecfinland.org`, has a self-signed certificate and stays out) → name/date/venue
    + category `CAT###RS.htm` list. The guard (`index_meta.fetch_index_html`): https only (a pasted
    `http://` link on port 80 is upgraded before anything is sent), no credentials, **port 443 only**
    (also in CLI mode and on every redirect hop; `INDEX_ALLOWED_HOSTS` entries are host names — `host:443`
@@ -137,7 +139,7 @@ Four pieces:
    daemon thread, abandoned at the deadline; at most `MAX_DNS_LOOKUPS` = 8 in flight, a further fetch fails at once), each TCP connect and TLS handshake (the remaining time
    is re-read before each phase and each address attempt), and the transfer (a watchdog, armed before
    the first connection and handed every socket before its handshake, shuts it down at the deadline;
-   plus a deadline check before every `read1`). A rejected URL is 400 with fixed wording (nothing echoed); every fetch failure is the
+   plus a deadline check before every `read1`). A rejected URL is 400 with fixed wording that names the supported sites (the allow-list; the input is never echoed); every fetch failure is the
    same 502. Tests: `tests/test_index_fetch.py` (fake DNS/connection, plus the real `http.client` over a socket pair and the real `_open_connection` against a loopback TLS server with a throwaway `openssl` certificate — name check, stalled handshake/headers/body; no network). `check_user_permission` is the frontend auth probe. `list_competitions` / `get_competition_details` / `delete_competition`
    and the daily auto-delete timer are mirrored from judgepapers for
    future features / storage hygiene (not wired to the current UI). The auth/storage/SAS helpers are reused verbatim from

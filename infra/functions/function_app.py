@@ -117,18 +117,41 @@ def _output_blob(folder: str, filename: str) -> str:
 
 # Hosts the parse_index endpoint may fetch (SSRF guard). Override via env
 # INDEX_ALLOWED_HOSTS (comma-separated host names; only port 443 is ever
-# fetched); defaults to the public results service.
+# fetched). The defaults are the sites the federation's competition calendar
+# links to that serve FS Manager result pages over valid HTTPS: the national
+# results service and tsalonen.net (club competitions, under /isucalc/). The
+# calendar's third site, juhani.exdecfinland.org, is deliberately absent: its
+# certificate is self-signed and plain HTTP is never sent, so it could not be
+# fetched anyway.
+DEFAULT_INDEX_ALLOWED_HOSTS = (
+    "www.figureskatingresults.fi,figureskatingresults.fi,"
+    "tsalonen.net,www.tsalonen.net"
+)
 INDEX_ALLOWED_HOSTS = [
     h.strip()
-    for h in os.environ.get(
-        "INDEX_ALLOWED_HOSTS",
-        "www.figureskatingresults.fi,figureskatingresults.fi",
-    ).split(",")
+    for h in os.environ.get("INDEX_ALLOWED_HOSTS", DEFAULT_INDEX_ALLOWED_HOSTS).split(",")
     if h.strip()
 ]
+
+
+def _index_site_names(hosts) -> list[str]:
+    """The allow-list as a reader sees it: ``www.x`` and ``x`` are one site."""
+    names = []
+    for host in hosts:
+        name = host.lower().removeprefix("www.")
+        if name not in names:
+            names.append(name)
+    return names
+
+
+# One fixed answer for every refused link. It names the supported sites (the
+# configured allow-list, never the caller's input), so a link from another
+# results site explains itself.
 INDEX_URL_REJECTED_MESSAGE = (
-    "Not a supported index page link. Paste the competition's https index.htm "
-    "address from the results service."
+    "Not a supported index page link. Paste the competition's https results "
+    "page address from one of these sites: "
+    + ", ".join(_index_site_names(INDEX_ALLOWED_HOSTS))
+    + "."
 )
 
 # Automatic competition deletion. The tool has no retention clock of its own:
