@@ -50,6 +50,7 @@ os.environ["AzureWebJobsStorage"] = (
 os.environ.pop("AzureWebJobsStorage__accountName", None)
 os.environ.pop("PROXY_SHARED_SECRET", None)
 os.environ.pop("PLATFORM_STORAGE_ACCOUNT", None)
+os.environ.pop("INDEX_ALLOWED_HOSTS", None)  # the built-in allow-list is what the tests hold
 
 import fitz  # noqa: E402
 import pytest  # noqa: E402
