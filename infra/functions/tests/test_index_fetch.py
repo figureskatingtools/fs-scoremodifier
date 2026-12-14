@@ -314,7 +314,8 @@ def test_cli_mode_still_enforces_https_and_public_addresses(net):
 #
 # Every other test here passes its own list. These go through the parse_index
 # handler, so they hold the *deployed* defaults (function_app.INDEX_ALLOWED_HOSTS)
-# to the result sites the federation's competition calendar links to.
+# to the supported result sites: the ones the federation's competition calendar
+# links to, plus fs.lintuala.fi.
 
 FSM_INDEX = b"""<html><head><title>Club Cup 2026</title></head><body>
 <table><tr><td class="caption3">Club / CLB</td></tr>
@@ -322,7 +323,7 @@ FSM_INDEX = b"""<html><head><title>Club Cup 2026</title></head><body>
 <tr><td class="caption3">15.11.2026</td></tr></table>
 <table><tr><td class="CellLeft"><a href="CAT001RS.htm">Seniorit</a></td><td>Final</td></tr></table>
 </body></html>"""
-CLUB_SITE_DNS = {"tsalonen.net": [PUBLIC_IP], "www.tsalonen.net": [PUBLIC_IP]}
+CLUB_SITE_DNS = {"tsalonen.net": [PUBLIC_IP], "www.tsalonen.net": [PUBLIC_IP], "fs.lintuala.fi": [PUBLIC_IP]}
 
 
 def _parse_index(url):
@@ -336,8 +337,10 @@ def _parse_index(url):
     ("tsalonen.net", "/isucalc/2627x/"),             # a directory link, as pasted from the calendar
     ("tsalonen.net", "/isucalc/2627x/index.htm"),
     ("www.tsalonen.net", "/isucalc/2627x/"),
+    ("fs.lintuala.fi", "/results/season2627/X/"),
+    ("fs.lintuala.fi", "/results/season2627/X/index.htm"),
 ])
-def test_deployed_allow_list_fetches_the_calendar_result_sites(net, host, path):
+def test_deployed_allow_list_fetches_the_supported_result_sites(net, host, path):
     net.dns.update(CLUB_SITE_DNS)
     net.serve(host, path, body=FSM_INDEX)
     resp, body = _parse_index(f"https://{host}{path}")
@@ -365,6 +368,9 @@ def test_deployed_allow_list_follows_a_club_site_redirect(net):
     "https://tsalonen.net.evil.example/isucalc/2627x/",
     "https://tsalonen.net:8443/isucalc/2627x/",
     "http://tsalonen.net:8080/isucalc/2627x/",
+    "https://www.fs.lintuala.fi/results/season2627/X/",    # the site has no www. name: not listed
+    "https://lintuala.fi/results/season2627/X/",            # only the results host, not its parent domain
+    "https://fs.lintuala.fi:8443/results/season2627/X/",
 ])
 def test_other_sites_are_refused_with_the_supported_sites_named(net, url):
     net.dns.update(CLUB_SITE_DNS)
@@ -377,7 +383,7 @@ def test_other_sites_are_refused_with_the_supported_sites_named(net, url):
 
 def test_rejection_message_names_each_supported_site_once():
     assert fa._index_site_names(["www.a.fi", "a.fi", "B.net", "www.b.net", "www.c.org"]) == ["a.fi", "b.net", "c.org"]
-    assert fa.INDEX_URL_REJECTED_MESSAGE.endswith("one of these sites: figureskatingresults.fi, tsalonen.net.")
+    assert fa.INDEX_URL_REJECTED_MESSAGE.endswith("one of these sites: figureskatingresults.fi, tsalonen.net, fs.lintuala.fi.")
 
 
 # ── deadline, address fallback (review follow-ups) ────────────────────────────

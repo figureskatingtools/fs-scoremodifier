@@ -89,7 +89,8 @@ the URL is never echoed) for a
 link that is not `https` (an `http://` link on port 80 is upgraded), carries
 credentials or any port but 443, or is not on `INDEX_ALLOWED_HOSTS` (host
 names; a `host:443` entry is the host, other `host:port` entries never match;
-default `figureskatingresults.fi` and `tsalonen.net`, each with its `www.` name);
+default `figureskatingresults.fi` and `tsalonen.net`, each with its `www.` name,
+and `fs.lintuala.fi`, which has none);
 and one 502 `Could not fetch the index page.` for every failure while fetching
 (unreachable, a redirect off the allow-list, to `http` or to another port, a
 non-public address, more than 3 redirects, a body over 2 MiB or shorter than
