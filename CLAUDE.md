@@ -127,7 +127,8 @@ Four pieces:
    stored as `PlatformId` on the row — see *Retention* below. **`parse_index`** (GET `?url=`) fetches + parses the competition
    index.htm (SSRF-guarded to `INDEX_ALLOWED_HOSTS`; default = the federation calendar's result sites with
    valid HTTPS, `figureskatingresults.fi` and `tsalonen.net`, each with its `www.` name — the calendar's
-   third site, `juhani.exdecfinland.org`, has a self-signed certificate and stays out) → name/date/venue
+   third site, `juhani.exdecfinland.org`, has a self-signed certificate and stays out — plus
+   `fs.lintuala.fi`, which has no `www.` name) → name/date/venue
    + category `CAT###RS.htm` list. The guard (`index_meta.fetch_index_html`): https only (a pasted
    `http://` link on port 80 is upgraded before anything is sent), no credentials, **port 443 only**
    (also in CLI mode and on every redirect hop; `INDEX_ALLOWED_HOSTS` entries are host names — `host:443`

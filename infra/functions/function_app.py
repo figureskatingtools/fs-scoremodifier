@@ -122,10 +122,12 @@ def _output_blob(folder: str, filename: str) -> str:
 # results service and tsalonen.net (club competitions, under /isucalc/). The
 # calendar's third site, juhani.exdecfinland.org, is deliberately absent: its
 # certificate is self-signed and plain HTTP is never sent, so it could not be
-# fetched anyway.
+# fetched anyway. fs.lintuala.fi is a further results service (competitions
+# under /results/<season>/); it has no www. name, so none is listed.
 DEFAULT_INDEX_ALLOWED_HOSTS = (
     "www.figureskatingresults.fi,figureskatingresults.fi,"
-    "tsalonen.net,www.tsalonen.net"
+    "tsalonen.net,www.tsalonen.net,"
+    "fs.lintuala.fi"
 )
 INDEX_ALLOWED_HOSTS = [
     h.strip()
