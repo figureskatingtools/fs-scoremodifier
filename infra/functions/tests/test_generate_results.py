@@ -238,6 +238,8 @@ def test_modern_index_page_is_parsed():
     ]
     assert idx.home_url == "https://club.example/cup?a=1&b=2"
     assert idx.contact_url == "mailto:results@club.example"
+    plus = MODERN_INDEX_HTML.replace("mailto:results@club.example", "mailto:First.Last+results_1@sub-domain.club.example")
+    assert index_meta.parse_index_html(plus).contact_url == "mailto:First.Last+results_1@sub-domain.club.example"
     style = idx.page_style(idx.categories[1])
     assert (style.layout, style.color, style.home_url) == ("modern", "Red", idx.home_url)
     assert idx.page_style(None).color == "White"
@@ -255,6 +257,12 @@ def test_classic_index_page_keeps_the_classic_style():
     ("javascript:alert(1)", "mailto:a@b.example?subject=x"),
     ("//club.example/x", "mailto:a b@c.example"),
     ("data:text/html,x", "mailto:a@b.example&quot;x"),
+    # A query or fragment is not an address, wherever the "@" falls.
+    ("ftp://club.example/x", "mailto:?bcc=other@club.example"),
+    ("https://", "mailto:a@b.example#x@c.example"),
+    ("http://club.example/a b", "mailto:x&amp;cc=y@club.example"),
+    ("https://club.example/&quot;x", "mailto:a%3Fbcc=y@club.example"),
+    ("", "mailto:a@localhost"),
 ])
 def test_modern_index_links_that_are_not_plain_are_dropped(banner, contact):
     html = (MODERN_INDEX_HTML

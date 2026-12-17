@@ -58,7 +58,10 @@ _HOME_LINK_RE = re.compile(r'<a\b[^>]*\bhref=["\']([^"\'>]+)["\'][^>]*>\s*Compet
 _CONTACT_LINK_RE = re.compile(
     r'<a\b[^>]*\bhref=["\'](mailto:[^"\'>]+)["\'][^>]*>\s*Contact result service\s*</a>', re.I
 )
-_MAILTO_OK_RE = re.compile(r"mailto:[A-Za-z0-9.!#$%&*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\Z")
+# One plain address and nothing else: no "?" / "#" / "&" / "=" / "%" anywhere,
+# so a query (?bcc=…, ?subject=…), a fragment or an encoded one cannot pass as
+# part of the address.
+_MAILTO_OK_RE = re.compile(r"mailto:[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\Z")
 
 
 @dataclass
