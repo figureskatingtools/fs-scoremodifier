@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .extract import extract_results
 from .index_meta import fetch_index_html, match_category, parse_index_html
-from .model import ResultsMeta
+from .model import PageStyle, ResultsMeta
 from .per_skater import DEFAULT_FOOTER_TEXT, split_per_skater
 from .results import render_results_pdf
 from .results_html import render_results_html
@@ -41,6 +41,7 @@ def _cmd_results(args: argparse.Namespace) -> int:
     competition, date, venue, category = args.competition, args.date, args.venue, args.category
     cat_file = args.cat_file
     category_full = ""
+    page = PageStyle()
     if args.index_url:
         idx = parse_index_html(fetch_index_html(args.index_url))
         competition = competition or idx.competition
@@ -53,6 +54,8 @@ def _cmd_results(args: argparse.Namespace) -> int:
         selected = next((c for c in idx.categories if c.cat_file == cat_file), None) or matched
         if selected:
             category_full = selected.name
+        # The CAT page follows the layout of the site's own pages.
+        page = idx.page_style(selected)
 
     meta = ResultsMeta(
         competition=competition or "",
@@ -62,6 +65,7 @@ def _cmd_results(args: argparse.Namespace) -> int:
         supertitle=args.supertitle,
         team_count=len(teams),
         category_full=category_full,
+        page=page,
     )
 
     out = Path(args.output)

@@ -10,7 +10,7 @@ from .index_meta import (
     match_category,
     parse_index_html,
 )
-from .model import ResultsMeta, TeamResult, podium_teams, skating_order
+from .model import PageStyle, ResultsMeta, TeamResult, podium_teams, skating_order
 from .per_skater import (
     DEFAULT_FOOTER_TEXT,
     NotPerSkaterReport,
@@ -27,6 +27,7 @@ __all__ = [
     "render_results_pdf",
     "render_results_html",
     "ResultsMeta",
+    "PageStyle",
     "TeamResult",
     "podium_teams",
     "skating_order",

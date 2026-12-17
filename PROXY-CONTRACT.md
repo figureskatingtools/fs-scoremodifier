@@ -84,7 +84,11 @@ Records without a (valid) `PlatformId` are legacy rows: **admin only**. A
 record `id` that is not 1–64 letters, digits, `-` or `_` is an unknown record
 (404 `platform_not_found`) without any lookup.
 
-`parse_index` answers 400 with a fixed message (it names the supported sites;
+`parse_index` answers `{competition, date, venue, categories: [{name, catFile}],
+layout}`; `layout` is `classic` (stock FS Manager pages) or `modern` (the
+figureskatingtools.com template) — the layout of the site's own pages, which
+the `CAT###RS.htm` from `generate_results` follows when it gets the same
+`indexUrl` (without one it is classic). It answers 400 with a fixed message (it names the supported sites;
 the URL is never echoed) for a
 link that is not `https` (an `http://` link on port 80 is upgraded), carries
 credentials or any port but 443, or is not on `INDEX_ALLOWED_HOSTS` (host

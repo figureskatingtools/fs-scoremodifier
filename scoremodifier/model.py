@@ -25,6 +25,28 @@ class TeamResult:
     deductions: float = 0.0
 
 
+# The two result-site page layouts (see :mod:`scoremodifier.index_meta`).
+LAYOUT_CLASSIC = "classic"  # stock FS Manager pages (Styles.css)
+LAYOUT_MODERN = "modern"  # figureskatingtools.com template (StylesNew.css + fsm-modern.js)
+LINE_COLORS = ("Red", "Blue", "Green", "Yellow", "White")
+
+
+@dataclass(frozen=True)
+class PageStyle:
+    """How the native ``CAT###RS.htm`` page is written, so it matches the
+    pages of the results site it is published on. The default is the classic
+    page the tool has always produced; the modern values come from the
+    competition's index page."""
+
+    layout: str = LAYOUT_CLASSIC
+    # Modern layout only. ``color``: the category's TabHead/Line colour on the
+    # site. ``home_url`` / ``contact_url``: the banner + "Competition home
+    # page" link and the "Contact result service" link ("" = left out).
+    color: str = "White"
+    home_url: str = ""
+    contact_url: str = ""
+
+
 @dataclass
 class ResultsMeta:
     """Competition-level metadata for the results page.
@@ -44,6 +66,8 @@ class ResultsMeta:
     # Proper-case category name from the index (e.g. "Tulokkaat L1"), used for
     # the native CAT###RS.htm caption; falls back to ``category`` when unset.
     category_full: str = ""
+    # Layout of the generated CAT###RS.htm (the PDF is not affected).
+    page: PageStyle = field(default_factory=PageStyle)
 
 
 def podium_teams(teams: list[TeamResult], cutoff: int = 3) -> list[TeamResult]:

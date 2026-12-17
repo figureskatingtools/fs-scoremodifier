@@ -27,10 +27,21 @@ the index.htm URL → auto-fill, Generate → PDF + HTML).
 > (`CAT###RS.htm`) is deliberately **not** branded — it reproduces the **native Swiss-Timing result-page
 > markup** (`../Styles.css`/`../Print.css`, `evt_header.jpg`, `../flags/<ABBR-UPPERCASE>.GIF` nation
 > flags, standard footer) so it drops straight into the official results directory beside the real
-> pages. Its caption uses `ResultsMeta.category_full` (proper-case index name, e.g. "Tulokkaat L1"),
+> pages. A results site publishes one of **two page layouts** and the generated page follows the
+> index page it was given (`IndexMeta.layout` → `IndexMeta.page_style(category)` →
+> `ResultsMeta.page`, a `model.PageStyle`): **classic** = the stock FS Manager pages above (the
+> default, also without an index URL); **modern** = the figureskatingtools.com template
+> (`../StylesNew.css`/`../PrintNew.css` + `../fsm-modern.js`, `fsm-banner` linked to the competition's
+> home page, the category's own `TabHead<Colour>`/`Line1<Colour>` classes, the `fsm-footer` block with
+> the site's "Competition home page" and "Contact result service" links). Its caption uses `ResultsMeta.category_full` (proper-case index name, e.g. "Tulokkaat L1"),
 > distinct from `category` (the PDF badge, e.g. "TULOKKAAT"). Planned future renderers (per-team
 > SendGrid result emails) reuse the same extracted data instead of re-parsing. `index_meta.py` parses
-> the FSM/Swiss-Timing index.htm (stdlib only, no bs4).
+> the FSM/Swiss-Timing index.htm (stdlib only, no bs4) in **both layouts**: `parse_index_html` picks
+> `_parse_modern` when the page has `fsm-catgroup` sections or a `fsm-where` line (name from
+> `<title>`, dates/venue/organizer positionally from the `fsm-where` spans, one category per
+> `<section class="fsm-catgroup Line1<Colour>" data-result="CAT###RS.htm">` named by its
+> `fsm-catname`, plus the banner link and the contact `mailto:` — kept only when they are a plain
+> http(s) / mailto link), else `_parse_classic` (`caption3` cells + one table row per category).
 
 ## Commands
 
@@ -129,7 +140,8 @@ Four pieces:
    valid HTTPS, `figureskatingresults.fi` and `tsalonen.net`, each with its `www.` name — the calendar's
    third site, `juhani.exdecfinland.org`, has a self-signed certificate and stays out — plus
    `fs.lintuala.fi`, which has no `www.` name) → name/date/venue
-   + category `CAT###RS.htm` list. The guard (`index_meta.fetch_index_html`): https only (a pasted
+   + category `CAT###RS.htm` list + `layout` (`classic`/`modern` — which page layout the site uses,
+   and so which one `generate_results` writes when it is given the same `indexUrl`). The guard (`index_meta.fetch_index_html`): https only (a pasted
    `http://` link on port 80 is upgraded before anything is sent), no credentials, **port 443 only**
    (also in CLI mode and on every redirect hop; `INDEX_ALLOWED_HOSTS` entries are host names — `host:443`
    means the host, any other `host:port` entry never matches), every

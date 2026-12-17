@@ -9,6 +9,8 @@ from conftest import TEST_PLATFORM_ID, call, make_request, page_texts
 import function_app as fa
 from scoremodifier import index_meta
 from scoremodifier.extract import extract_results
+from scoremodifier.model import PageStyle, ResultsMeta, TeamResult
+from scoremodifier.results_html import render_results_html
 
 INDEX_HTML = """<html><head><title>Test Cup 2026</title></head><body>
 <table><tr><td class="caption3">Pori / PML</td></tr>
@@ -19,6 +21,99 @@ INDEX_HTML = """<html><head><title>Test Cup 2026</title></head><body>
 <tr><td class="CellLeft"><a href="CAT002RS.htm">SM-Noviisit</a></td><td>Final</td></tr>
 <tr><td class="CellLeft"><a href="CAT003RS.htm">Noviisit L1</a></td><td>Final</td></tr>
 </table></body></html>"""
+
+
+# The same competition on a site that uses the modern template
+# (StylesNew.css + fsm-modern.js): the markup of a real event page, cut down.
+MODERN_INDEX_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Test Cup 2026 &#xE4;</title>
+    <meta name="description" content="Event results for Test Cup 2026">
+    <meta name="generator" content="FS Manager by Swiss Timing, Ltd. Modernized by Figureskatingtools.com">
+    <link href="../StylesNew.css" rel="stylesheet" type="text/css" media="screen">
+    <script src="../fsm-modern.js" defer></script>
+</head>
+<body class="PageBody">
+    <table class="MainTab" border="0" cellpadding="0" cellspacing="0">
+<tr><td><a href="https://club.example/cup?a=1&amp;b=2"><img class="fsm-banner" src="evt_header.jpg" alt="Competition banner" width="1200" height="120"></a></td></tr>
+<tr class="fsm-sec-info">
+    <td>
+        <div class="fsm-info">
+            <div>
+                <h1 class="fsm-title"></h1>
+                <div class="fsm-where">
+                    <span class="fsm-dates">19.09.2026 &ndash; 20.09.2026
+                    </span>
+                    <span>Isom&#xE4;en J&#xE4;&#xE4;halli</span>
+                    <span>PML, Pori</span>
+                </div>
+            </div>
+            <div class="fsm-docs"><a href="Schedule.pdf" target="_blank">Competition Schedule (pdf)</a></div>
+        </div>
+    </td>
+</tr>
+<tr class="fsm-sec-categories">
+    <td>
+        <div class="fsm-program fsm-categories">
+                <section class="fsm-catgroup Line1White" data-cat="1" data-entries="CAT001EN.htm" data-result="CAT001RS.htm">
+                    <div class="fsm-cathead">
+                        <h3 class="fsm-catname">Tulokkaat L1</h3>
+                        <div class="fsm-catactions">
+                            <a class="fsm-pill" href="CAT001EN.htm" data-icon="entries">Entries</a>
+                            <a class="fsm-pill" href="CAT001RS.htm" data-icon="category">Overall result</a>
+                        </div>
+                    </div>
+                        <div class="fsm-seg Line1White" data-seg="SEG001.htm" data-judges="SEG001OF.htm">
+                            <div class="fsm-segname">Free Skating</div>
+                            <div class="fsm-links">
+                                <a class="fsm-reslink" href="SEG001.htm" data-icon="results">Starting order / Results</a>
+                                <span class="fsm-pdf"><a href=FSKX_StartListwithTimes.pdf target=&quot;_blank&quot; data-icon="pdf">Start list (pdf)</a></span>
+                            </div>
+                        </div>
+                </section>
+                <section class="fsm-catgroup Line1Red" data-cat="1" data-entries="CAT002EN.htm" data-result="CAT002RS.htm">
+                    <div class="fsm-cathead">
+                        <h3 class="fsm-catname">SM-Noviisit Tyt&#xF6;t </h3>
+                    </div>
+                        <div class="fsm-seg Line1Red" data-seg="SEG002.htm"><div class="fsm-segname">Short Program</div></div>
+                        <div class="fsm-seg Line1Red" data-seg="SEG003.htm"><div class="fsm-segname">Free Skating</div></div>
+                </section>
+                <section class="fsm-catgroup Line1Blue" data-cat="1" data-entries="CAT003EN.htm" data-result="CAT003RS.htm">
+                    <div class="fsm-cathead"><h3 class="fsm-catname">Noviisit L1</h3></div>
+                </section>
+        </div>
+    </td>
+</tr>
+<tr class="fsm-sec-schedule">
+    <td>
+            <div class="fsm-day" data-date="19.09.2026">
+                <table>
+                        <tr class="Line1White" data-date="19.09.2026" data-time="9:00:00" data-seg="SEG001.htm">
+                            <td class="fsm-time">9:00:00</td>
+                            <td class="CellLeft"><span class="fsm-dot"></span><span class="fsm-cat">Tulokkaat L1</span></td>
+                            <td class="CellLeft fsm-segname"><a href="SEG001.htm">Free Skating</a></td>
+                        </tr>
+                </table>
+            </div>
+    </td>
+</tr>
+<tr class="fsm-sec-footer">
+    <td>
+        <footer class="fsm-footer">
+            <nav>
+                <a href="index.htm">Event page</a>
+                <a href="javascript:history.go(-1)">Back</a>
+                <a href="https://club.example/cup?a=1&amp;b=2">Competition home page</a>
+                <a href='mailto:results@club.example'>Contact result service</a>
+            </nav>
+        </footer>
+    </td>
+</tr>
+</table>
+</body>
+</html>"""
 
 
 def _run(pdf, params=None):
@@ -125,6 +220,144 @@ def test_index_url_autofills_and_names_the_cat_page(team_sample_pdf, storage, mo
     assert "Test Cup 2026" in pdf_text and "Isomäen Jäähalli, Pori" in pdf_text and "19.09.2026" in pdf_text
 
 
+def test_modern_index_page_is_parsed():
+    idx = index_meta.parse_index_html(MODERN_INDEX_HTML)
+    assert idx.layout == "modern"
+    assert idx.competition == "Test Cup 2026 ä"
+    assert idx.date == "19.09.2026 - 20.09.2026"
+    # Positional: the venue has no comma here and the organizer has one.
+    assert idx.venue == "Isomäen Jäähalli"
+    assert [(c.name, c.cat_file, c.color) for c in idx.categories] == [
+        ("Tulokkaat L1", "CAT001RS.htm", "White"),
+        ("SM-Noviisit Tytöt", "CAT002RS.htm", "Red"),
+        ("Noviisit L1", "CAT003RS.htm", "Blue"),
+    ]
+    assert idx.home_url == "https://club.example/cup?a=1&b=2"
+    assert idx.contact_url == "mailto:results@club.example"
+    style = idx.page_style(idx.categories[1])
+    assert (style.layout, style.color, style.home_url) == ("modern", "Red", idx.home_url)
+    assert idx.page_style(None).color == "White"
+
+
+def test_classic_index_page_keeps_the_classic_style():
+    idx = index_meta.parse_index_html(INDEX_HTML)
+    assert idx.layout == "classic" and (idx.home_url, idx.contact_url) == ("", "")
+    assert idx.page_style(idx.categories[0]) == PageStyle()
+    # Nothing recognisable at all is still a (blank) classic page.
+    assert index_meta.parse_index_html("<html></html>").layout == "classic"
+
+
+@pytest.mark.parametrize("banner, contact", [
+    ("javascript:alert(1)", "mailto:a@b.example?subject=x"),
+    ("//club.example/x", "mailto:a b@c.example"),
+    ("data:text/html,x", "mailto:a@b.example&quot;x"),
+])
+def test_modern_index_links_that_are_not_plain_are_dropped(banner, contact):
+    html = (MODERN_INDEX_HTML
+            .replace("https://club.example/cup?a=1&amp;b=2", banner)
+            .replace("mailto:results@club.example", contact))
+    idx = index_meta.parse_index_html(html)
+    assert idx.layout == "modern" and idx.categories
+    assert (idx.home_url, idx.contact_url) == ("", "")
+
+
+def _teams():
+    return [
+        TeamResult(1, "Team <A> & Co", "EVT", 3, 45.678),
+        TeamResult(2, "Team B", "KoTa", 1, 40.0),
+        TeamResult(3, "Team C", "ML", 2, 39.5),
+        TeamResult(4, "Team D", "TTK", 4, 12.0),
+    ]
+
+
+def _meta(page=None):
+    extra = {} if page is None else {"page": page}
+    return ResultsMeta("Test Cup 2026", "19.09.2026", "Pori", "TULOKKAAT", "", category_full="Tulokkaat L1", **extra)
+
+
+def test_html_page_is_classic_by_default():
+    html = render_results_html(_meta(), _teams())
+    assert html.startswith("<html>")
+    assert '<link href="../Styles.css"' in html and '<link href="../Print.css"' in html
+    assert "StylesNew.css" not in html and "fsm-" not in html
+    assert '<tr class="TabHeadWhite">' in html and '<tr class="Line1White">' in html and '<tr class="Line2White">' in html
+    assert '<tr class="LastLine"><td>Last Update: ' in html
+
+
+def test_html_page_in_the_modern_layout():
+    page = PageStyle(
+        layout="modern", color="Red",
+        home_url="https://club.example/cup?a=1&b=2", contact_url="mailto:results@club.example",
+    )
+    html = render_results_html(_meta(page), _teams())
+    assert html.startswith('<!DOCTYPE html>\n<html lang="en">')
+    assert "<title>Test Cup 2026 - Tulokkaat L1</title>" in html
+    assert '<link href="../StylesNew.css"' in html and '<link href="../PrintNew.css"' in html
+    assert '<script src="../fsm-modern.js" defer></script>' in html
+    assert '"../Styles.css"' not in html and "jquery" not in html and 'Http-Equiv="refresh"' not in html
+    assert ('<a href="https://club.example/cup?a=1&amp;b=2"><img class="fsm-banner" src="evt_header.jpg"') in html
+    assert '<tr class="caption2"><td>Tulokkaat L1</td></tr>' in html
+    assert '<tr class="TabHeadRed">' in html
+    assert html.count('<tr class="Line1Red">') == 4 and html.count('<tr class="Line2Red">') == 2  # row + its flag table
+    assert "White" not in html
+    # Podium only, escaped, with flags — exactly as on the classic page.
+    assert "Team &lt;A&gt; &amp; Co" in html and "Team D" not in html
+    assert '<img src="../flags/KOTA.GIF"></td><td></td><td>KoTa</td>' in html
+    assert "<td>45.68</td>" in html
+    assert '<tr class="fsm-sec-footer">' in html and '<footer class="fsm-footer">' in html
+    assert '<a href="https://club.example/cup?a=1&amp;b=2">Competition home page</a>' in html
+    assert '<a href="mailto:results@club.example">Contact result service</a>' in html
+    assert "<div>Last update: " in html and "LastLine" not in html
+
+
+def test_modern_html_page_without_site_links_or_a_known_colour():
+    html = render_results_html(_meta(PageStyle(layout="modern", color='x"><script>')), _teams())
+    assert '<tr><td><img class="fsm-banner" src="evt_header.jpg"' in html
+    assert "Competition home page" not in html and "Contact result service" not in html
+    assert '<tr class="TabHeadWhite">' in html and "x&quot;" not in html and 'x"' not in html
+    assert '<a href="index.htm">Event page</a>' in html
+
+
+@pytest.mark.parametrize("cat_file", ["", "CAT001RS.htm", "CAT002RS.htm", "CAT003RS.htm"])
+def test_modern_index_url_gives_a_modern_cat_page(team_sample_pdf, storage, monkeypatch, cat_file):
+    monkeypatch.setattr(fa, "fetch_index_html", lambda url, *, allowed_hosts=None, timeout=10.0: MODERN_INDEX_HTML)
+    params = {"indexUrl": "https://fs.lintuala.fi/results/season2627/TEST/"}
+    if cat_file:
+        params["catFile"] = cat_file
+    resp, body = _run(team_sample_pdf, params)
+    assert resp.status_code == 200, resp.get_body()
+
+    idx = index_meta.parse_index_html(MODERN_INDEX_HTML)
+    if cat_file:
+        selected = next(c for c in idx.categories if c.cat_file == cat_file)
+        assert selected.color == {"CAT001RS.htm": "White", "CAT002RS.htm": "Red", "CAT003RS.htm": "Blue"}[cat_file]
+    else:
+        # No page picked: the category matched from the PDF's segment line, if
+        # any (it depends on the sample) — the page is modern either way.
+        selected = index_meta.match_category(idx, extract_results(team_sample_pdf)[1])
+    color = selected.color if selected else "White"
+    assert body["htmlFileName"] == (selected.cat_file if selected else "results.htm")
+    row = storage.competitions[("GLOBAL", body["id"])]
+    assert row["Competition"] == "Test Cup 2026 ä" and row["Venue"] == "Isomäen Jäähalli"
+    assert row["CompetitionDate"] == "19.09.2026 - 20.09.2026"
+    html = storage.blobs[f"{row['FolderPath']}/output/{body['htmlFileName']}"].decode()
+    if selected:
+        assert f"<title>Test Cup 2026 ä - {selected.name}</title>" in html
+    assert '<link href="../StylesNew.css"' in html and f'<tr class="TabHead{color}">' in html
+    assert f'<tr class="Line1{color}">' in html
+    assert '<a href="https://club.example/cup?a=1&amp;b=2">Competition home page</a>' in html
+    assert '<a href="mailto:results@club.example">Contact result service</a>' in html
+
+
+def test_classic_index_url_keeps_the_classic_cat_page(team_sample_pdf, storage, monkeypatch):
+    monkeypatch.setattr(fa, "fetch_index_html", lambda url, *, allowed_hosts=None, timeout=10.0: INDEX_HTML)
+    resp, body = _run(team_sample_pdf, {"indexUrl": "https://www.figureskatingresults.fi/results/2526/TEST/index.htm"})
+    assert resp.status_code == 200, resp.get_body()
+    row = storage.competitions[("GLOBAL", body["id"])]
+    html = storage.blobs[f"{row['FolderPath']}/output/{body['htmlFileName']}"].decode()
+    assert '<link href="../Styles.css"' in html and "fsm-" not in html and "StylesNew" not in html
+
+
 def test_index_url_failure_degrades_to_operator_fields(team_sample_pdf, monkeypatch):
     def boom(url, *, allowed_hosts=None, timeout=10.0):
         raise ValueError("Host not allowed")
@@ -167,6 +400,21 @@ def test_parse_index_endpoint(monkeypatch):
     assert body["venue"] == "Isomäen Jäähalli, Pori"
     assert [c["catFile"] for c in body["categories"]] == ["CAT001RS.htm", "CAT002RS.htm", "CAT003RS.htm"]
     assert body["categories"][0]["name"] == "Tulokkaat L1"
+    assert body["layout"] == "classic"
+
+    # The same answer shape from a site on the modern template.
+    monkeypatch.setattr(fa, "fetch_index_html", lambda url, *, allowed_hosts=None, timeout=10.0: MODERN_INDEX_HTML)
+    resp = call(fa.parse_index, make_request("parse_index", method="GET", params={"url": "https://fs.lintuala.fi/results/season2627/X/"}))
+    assert resp.status_code == 200
+    body = json.loads(resp.get_body())
+    assert set(body) == {"competition", "date", "venue", "categories", "layout"}
+    assert body["layout"] == "modern"
+    assert (body["competition"], body["date"], body["venue"]) == ("Test Cup 2026 ä", "19.09.2026 - 20.09.2026", "Isomäen Jäähalli")
+    assert body["categories"] == [
+        {"name": "Tulokkaat L1", "catFile": "CAT001RS.htm"},
+        {"name": "SM-Noviisit Tytöt", "catFile": "CAT002RS.htm"},
+        {"name": "Noviisit L1", "catFile": "CAT003RS.htm"},
+    ]
 
 
 @pytest.mark.parametrize("bad", ["", "results", "a/b\\c"])

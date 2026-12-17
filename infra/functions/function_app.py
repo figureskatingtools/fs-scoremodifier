@@ -19,7 +19,7 @@ from azure.data.tables import TableClient, UpdateMode
 
 from scoremodifier.per_skater import split_per_skater, NotPerSkaterReport
 from scoremodifier.extract import extract_results
-from scoremodifier.model import ResultsMeta
+from scoremodifier.model import PageStyle, ResultsMeta
 from scoremodifier.results import render_results_pdf
 from scoremodifier.results_html import render_results_html
 from scoremodifier.index_meta import IndexUrlRejected, fetch_index_html, parse_index_html, match_category
@@ -788,8 +788,10 @@ def generate(req: func.HttpRequest) -> func.HttpResponse:
 def parse_index(req: func.HttpRequest) -> func.HttpResponse:
     """Fetch + parse a competition index.htm URL.
 
-    Returns competition name/date/venue and the category result pages
-    (CAT###RS.htm). Fetching is restricted to INDEX_ALLOWED_HOSTS (SSRF guard).
+    Returns competition name/date/venue, the category result pages
+    (CAT###RS.htm) and the page layout the site uses ("classic" FS Manager
+    pages or the "modern" template — the generated CAT page follows it).
+    Fetching is restricted to INDEX_ALLOWED_HOSTS (SSRF guard).
     """
     if not get_user(req):
         return func.HttpResponse("Unauthorized", status_code=401)
@@ -816,6 +818,7 @@ def parse_index(req: func.HttpRequest) -> func.HttpResponse:
         "date": meta.date,
         "venue": meta.venue,
         "categories": [{"name": c.name, "catFile": c.cat_file} for c in meta.categories],
+        "layout": meta.layout,
     }), mimetype="application/json")
 
 
@@ -881,6 +884,7 @@ def generate_results(req: func.HttpRequest) -> func.HttpResponse:
     # Proper-case category name from the index (e.g. "Tulokkaat L1") for the
     # native CAT###RS.htm caption; the `category` field above is the PDF badge.
     category_full = ""
+    page = PageStyle()
     idx = matched = None
     if index_url:
         try:
@@ -907,6 +911,9 @@ def generate_results(req: func.HttpRequest) -> func.HttpResponse:
         selected = next((c for c in idx.categories if c.cat_file == html_filename), None) or matched
         if selected:
             category_full = selected.name
+        # The page is written in the layout of the site it is published on
+        # (classic FS Manager pages or the modern template), as the index says.
+        page = idx.page_style(selected)
 
     meta = ResultsMeta(
         competition=competition,
@@ -916,6 +923,7 @@ def generate_results(req: func.HttpRequest) -> func.HttpResponse:
         supertitle=supertitle,
         team_count=len(teams),
         category_full=category_full,
+        page=page,
     )
 
     try:
