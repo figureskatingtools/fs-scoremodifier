@@ -5,6 +5,18 @@ so this parses heuristically with the standard library only — no third-party
 dependency, so it lives in the core package and is shared by the CLI and the
 Azure Function.
 
+Two page layouts are in use, and a results site may publish either:
+
+* **classic** — the stock FS Manager event page: ``caption3`` cells for the
+  organizer / venue / date and one table row per segment linking the
+  category's ``CAT###RS.htm``.
+* **modern** — the figureskatingtools.com template (``StylesNew.css`` +
+  ``fsm-modern.js``): a ``fsm-where`` line with the dates, venue and
+  organizer, and one ``<section class="fsm-catgroup …" data-result=…>`` per
+  category. :func:`parse_index_html` tells them apart by that markup and
+  reports which one it read in :attr:`IndexMeta.layout`, so the generated
+  ``CAT###RS.htm`` can match the pages it is published beside.
+
 Pulls the competition name / date / venue and the list of category result
 pages (``CAT###RS.htm``) so the caller can pick the page matching the uploaded
 PDF and re-emit a podium-only version under the same filename.
@@ -23,17 +35,42 @@ from dataclasses import dataclass, field
 from html import unescape
 from urllib.parse import quote, urljoin, urlsplit
 
+from .model import LAYOUT_CLASSIC, LAYOUT_MODERN, PageStyle
+
 _DATE_RE = re.compile(r"\b(\d{2}\.\d{2}\.\d{4})\b")
 _CAT_RE = re.compile(r'href=["\']?\s*(CAT\d+RS\.htm)', re.I)
 _TITLE_RE = re.compile(r"<title>(.*?)</title>", re.I | re.S)
 _TD_CAPTION3_RE = re.compile(r'<td[^>]*class="caption3"[^>]*>(.*?)</td>', re.I | re.S)
 _CELL_RE = re.compile(r'class="CellLeft"[^>]*>(.*?)</td>', re.I | re.S)
 
+# Modern layout. Class values are matched as whole words inside the attribute.
+_CATGROUP_TAG_RE = re.compile(r'<section\b[^>]*\bclass="[^"]*\bfsm-catgroup\b[^"]*"[^>]*>', re.I)
+_WHERE_RE = re.compile(r'<div\b[^>]*\bclass="[^"]*\bfsm-where\b[^"]*"[^>]*>(.*?)</div>', re.I | re.S)
+_SPAN_RE = re.compile(r"<span\b([^>]*)>(.*?)</span>", re.I | re.S)
+_CATNAME_RE = re.compile(r'<h3\b[^>]*\bclass="[^"]*\bfsm-catname\b[^"]*"[^>]*>(.*?)</h3>', re.I | re.S)
+_FSM_TITLE_RE = re.compile(r'<h1\b[^>]*\bclass="[^"]*\bfsm-title\b[^"]*"[^>]*>(.*?)</h1>', re.I | re.S)
+_DATA_RESULT_RE = re.compile(r'\bdata-result=["\']?\s*(CAT\d+RS\.htm)', re.I)
+_LINE_COLOR_RE = re.compile(r"\bLine\d(Red|Blue|Green|Yellow|White)\b")  # model.LINE_COLORS
+_BANNER_LINK_RE = re.compile(
+    r'<a\b[^>]*\bhref=["\']([^"\'>]+)["\'][^>]*>\s*<img\b[^>]*\bclass="[^"]*\bfsm-banner\b', re.I
+)
+_HOME_LINK_RE = re.compile(r'<a\b[^>]*\bhref=["\']([^"\'>]+)["\'][^>]*>\s*Competition home page\s*</a>', re.I)
+_CONTACT_LINK_RE = re.compile(
+    r'<a\b[^>]*\bhref=["\'](mailto:[^"\'>]+)["\'][^>]*>\s*Contact result service\s*</a>', re.I
+)
+# One plain address and nothing else: no "?" / "#" / "&" / "=" / "%" anywhere,
+# so a query (?bcc=…, ?subject=…), a fragment or an encoded one cannot pass as
+# part of the address.
+_MAILTO_OK_RE = re.compile(r"mailto:[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\Z")
+
 
 @dataclass
 class Category:
     name: str
     cat_file: str  # e.g. "CAT003RS.htm"
+    # Modern layout: the category's row colour on the site ("Red", "Blue",
+    # "Green", "Yellow" or "White"); empty when the page does not say.
+    color: str = ""
 
 
 @dataclass
@@ -42,23 +79,161 @@ class IndexMeta:
     date: str = ""
     venue: str = ""
     categories: list[Category] = field(default_factory=list)
+    layout: str = LAYOUT_CLASSIC
+    # Modern layout only: where the banner / "Competition home page" link and
+    # the "Contact result service" link of every page point ("" = not found or
+    # not a plain http(s) / mailto link).
+    home_url: str = ""
+    contact_url: str = ""
+
+    def page_style(self, category: Category | None = None, layout: str = "") -> PageStyle:
+        """The style for a ``CAT###RS.htm`` generated for ``category`` so that
+        it matches this site: classic unless the index page is modern.
+        ``layout`` ("classic" / "modern") overrides what the page says."""
+        return resolve_page_style(self, category, layout)
+
+
+def normalize_layout(value) -> str:
+    """"classic" or "modern" for an operator's explicit choice, "" (= follow
+    the index page) for anything else — a blank, "auto", a typo."""
+    value = value.strip().lower() if isinstance(value, str) else ""
+    return value if value in (LAYOUT_CLASSIC, LAYOUT_MODERN) else ""
+
+
+def resolve_page_style(idx: IndexMeta | None, category: Category | None = None, layout: str = "") -> PageStyle:
+    """The style of the generated ``CAT###RS.htm``.
+
+    ``layout`` is the operator's choice: "classic" or "modern" is used as
+    given, anything else follows the index page (``idx.layout``), and without
+    an index page that is classic. A modern page takes what the index knows —
+    the category's colour and the site's home / contact links; what it does
+    not know (no index, a classic index) is White and left out.
+    """
+    chosen = normalize_layout(layout) or (idx.layout if idx is not None else LAYOUT_CLASSIC)
+    if chosen != LAYOUT_MODERN:
+        return PageStyle()
+    return PageStyle(
+        layout=LAYOUT_MODERN,
+        color=(category.color if category else "") or "White",
+        home_url=idx.home_url if idx is not None else "",
+        contact_url=idx.contact_url if idx is not None else "",
+    )
 
 
 def _clean(html: str) -> str:
     return unescape(re.sub(r"<[^>]+>", "", html)).strip()
 
 
+def _date_range(text: str) -> str:
+    """'DD.MM.YYYY' or 'DD.MM.YYYY - DD.MM.YYYY' from the first dates in ``text``."""
+    dates = _DATE_RE.findall(text)
+    if not dates:
+        return ""
+    return dates[0] if len(dates) < 2 or dates[1] == dates[0] else f"{dates[0]} - {dates[1]}"
+
+
+def _http_url(value: str) -> str:
+    """``value`` when it is a plain absolute http(s) link, else ""."""
+    value = unescape(value).strip()
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return ""
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        return ""
+    if any(c.isspace() or c in "\"'<>" or ord(c) < 0x20 for c in value):
+        return ""
+    return value
+
+
+def _mailto_url(value: str) -> str:
+    """``value`` when it is a bare ``mailto:<address>`` link, else ""."""
+    value = unescape(value).strip()
+    return value if _MAILTO_OK_RE.match(value) else ""
+
+
 def parse_index_html(html: str) -> IndexMeta:
-    """Best-effort parse of the competition index page."""
+    """Best-effort parse of the competition index page, either layout."""
+    if _CATGROUP_TAG_RE.search(html) or _WHERE_RE.search(html):
+        return _parse_modern(html)
+    return _parse_classic(html)
+
+
+def _parse_modern(html: str) -> IndexMeta:
+    """The figureskatingtools.com template (see the module docstring)."""
+    meta = IndexMeta(layout=LAYOUT_MODERN)
+
+    # The visible <h1 class="fsm-title"> is filled in by the page's script; the
+    # static page carries the name in <title>.
+    for rx in (_TITLE_RE, _FSM_TITLE_RE):
+        m = rx.search(html)
+        if m and _clean(m.group(1)):
+            meta.competition = _clean(m.group(1))
+            break
+
+    # <div class="fsm-where"><span class="fsm-dates">…</span><span>venue</span>
+    # <span>organizer</span></div> — positional, so a venue without a comma or
+    # an organizer with one is still read right.
+    where = _WHERE_RE.search(html)
+    if where:
+        others = []
+        for attrs, inner in _SPAN_RE.findall(where.group(1)):
+            text = " ".join(_clean(inner).split())
+            if re.search(r"\bfsm-dates\b", attrs):
+                meta.date = _date_range(text)
+            else:
+                others.append(text)
+        if not meta.date:
+            # No marked dates span: the first span that is only dates.
+            for i, text in enumerate(others):
+                if _DATE_RE.search(text):
+                    meta.date = _date_range(text)
+                    del others[i]
+                    break
+        if others:
+            meta.venue = others[0]
+    if not meta.date:
+        meta.date = _date_range(html)
+
+    m = _BANNER_LINK_RE.search(html) or _HOME_LINK_RE.search(html)
+    if m:
+        meta.home_url = _http_url(m.group(1))
+    m = _CONTACT_LINK_RE.search(html)
+    if m:
+        meta.contact_url = _mailto_url(m.group(1))
+
+    seen: set[str] = set()
+    tags = list(_CATGROUP_TAG_RE.finditer(html))
+    for i, tag in enumerate(tags):
+        end = tags[i + 1].start() if i + 1 < len(tags) else len(html)
+        chunk = html[tag.end():end]
+        cm = _DATA_RESULT_RE.search(tag.group(0)) or _CAT_RE.search(chunk)
+        if not cm:
+            continue
+        cat_file = cm.group(1)
+        if cat_file in seen:
+            continue
+        seen.add(cat_file)
+        nm = _CATNAME_RE.search(chunk)
+        color = _LINE_COLOR_RE.search(tag.group(0))
+        meta.categories.append(Category(
+            name=" ".join(_clean(nm.group(1)).split()) if nm else "",
+            cat_file=cat_file,
+            color=color.group(1) if color else "",
+        ))
+
+    return meta
+
+
+def _parse_classic(html: str) -> IndexMeta:
+    """The stock FS Manager event page."""
     meta = IndexMeta()
 
     m = _TITLE_RE.search(html)
     if m:
         meta.competition = _clean(m.group(1))
 
-    dates = _DATE_RE.findall(html)
-    if dates:
-        meta.date = dates[0] if len(dates) < 2 or dates[1] == dates[0] else f"{dates[0]} - {dates[1]}"
+    meta.date = _date_range(html)
 
     # caption3 cells hold the organizer ("Pori / PML") and the venue
     # ("Isomäen Jäähalli, Pori"); the venue is the one that reads like a place.

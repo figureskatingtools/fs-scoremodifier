@@ -22,7 +22,9 @@ from scoremodifier.extract import extract_results
 from scoremodifier.model import ResultsMeta
 from scoremodifier.results import render_results_pdf
 from scoremodifier.results_html import render_results_html
-from scoremodifier.index_meta import IndexUrlRejected, fetch_index_html, parse_index_html, match_category
+from scoremodifier.index_meta import (
+    IndexUrlRejected, fetch_index_html, match_category, normalize_layout, parse_index_html, resolve_page_style,
+)
 
 # The Azure SDK logs every storage request URL (blob paths = record and file
 # names) at INFO; host.json levels do not reach Python loggers, so cap it here.
@@ -788,8 +790,10 @@ def generate(req: func.HttpRequest) -> func.HttpResponse:
 def parse_index(req: func.HttpRequest) -> func.HttpResponse:
     """Fetch + parse a competition index.htm URL.
 
-    Returns competition name/date/venue and the category result pages
-    (CAT###RS.htm). Fetching is restricted to INDEX_ALLOWED_HOSTS (SSRF guard).
+    Returns competition name/date/venue, the category result pages
+    (CAT###RS.htm) and the page layout the site uses ("classic" FS Manager
+    pages or the "modern" template — the generated CAT page follows it).
+    Fetching is restricted to INDEX_ALLOWED_HOSTS (SSRF guard).
     """
     if not get_user(req):
         return func.HttpResponse("Unauthorized", status_code=401)
@@ -816,6 +820,7 @@ def parse_index(req: func.HttpRequest) -> func.HttpResponse:
         "date": meta.date,
         "venue": meta.venue,
         "categories": [{"name": c.name, "catFile": c.cat_file} for c in meta.categories],
+        "layout": meta.layout,
     }), mimetype="application/json")
 
 
@@ -825,8 +830,10 @@ def generate_results(req: func.HttpRequest) -> func.HttpResponse:
 
     Body = the per-skater PDF. Query: competition, date, venue, category,
     supertitle, catFile, indexUrl (optional; fills blank fields + matches the
-    CAT page). Produces a results PDF + a podium-only CAT###RS.htm, stores both,
-    and returns fresh 15-minute download URLs.
+    CAT page), layout (optional; "classic" or "modern" page layout for the
+    CAT page — anything else follows the index page, classic without one).
+    Produces a results PDF + a podium-only CAT###RS.htm, stores both, and
+    returns fresh 15-minute download URLs plus the layout written (htmlLayout).
     """
     logging.info('Generating results summary...')
 
@@ -877,11 +884,13 @@ def generate_results(req: func.HttpRequest) -> func.HttpResponse:
     cat_file = p.get("catFile", "")
     index_url = p.get("indexUrl", "")
     pdf_file = p.get("pdfFile", "")
+    # The operator's layout choice; blank / unknown = follow the index page.
+    layout = normalize_layout(p.get("layout", ""))
 
     # Proper-case category name from the index (e.g. "Tulokkaat L1") for the
     # native CAT###RS.htm caption; the `category` field above is the PDF badge.
     category_full = ""
-    idx = matched = None
+    idx = matched = selected = None
     if index_url:
         try:
             idx = parse_index_html(fetch_index_html(index_url, allowed_hosts=INDEX_ALLOWED_HOSTS))
@@ -908,6 +917,12 @@ def generate_results(req: func.HttpRequest) -> func.HttpResponse:
         if selected:
             category_full = selected.name
 
+    # The page is written in the layout the operator chose, else in the one of
+    # the site it is published on (classic FS Manager pages or the modern
+    # template, as the index says), else classic. A modern page takes the
+    # category's colour and the site's links from the index when it has them.
+    page = resolve_page_style(idx, selected, layout)
+
     meta = ResultsMeta(
         competition=competition,
         date=date,
@@ -916,6 +931,7 @@ def generate_results(req: func.HttpRequest) -> func.HttpResponse:
         supertitle=supertitle,
         team_count=len(teams),
         category_full=category_full,
+        page=page,
     )
 
     try:
@@ -974,6 +990,7 @@ def generate_results(req: func.HttpRequest) -> func.HttpResponse:
             "Category": meta.category,
             "Tool": "results",
             "CatFile": html_filename,
+            "HtmlLayout": page.layout,
             "OutputPages": 1,
             "Visible": True,
             "CreatedBy": user.email,
@@ -1000,6 +1017,7 @@ def generate_results(req: func.HttpRequest) -> func.HttpResponse:
             "downloadUrl": download_url,
             "htmlFileName": html_filename,
             "htmlUrl": html_url,
+            "htmlLayout": page.layout,
             "pages": 1,
             "expiration": expiration,
         }), mimetype="application/json")

@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from .extract import extract_results
-from .index_meta import fetch_index_html, match_category, parse_index_html
+from .index_meta import fetch_index_html, match_category, parse_index_html, resolve_page_style
 from .model import ResultsMeta
 from .per_skater import DEFAULT_FOOTER_TEXT, split_per_skater
 from .results import render_results_pdf
@@ -41,6 +41,7 @@ def _cmd_results(args: argparse.Namespace) -> int:
     competition, date, venue, category = args.competition, args.date, args.venue, args.category
     cat_file = args.cat_file
     category_full = ""
+    idx = selected = None
     if args.index_url:
         idx = parse_index_html(fetch_index_html(args.index_url))
         competition = competition or idx.competition
@@ -53,6 +54,9 @@ def _cmd_results(args: argparse.Namespace) -> int:
         selected = next((c for c in idx.categories if c.cat_file == cat_file), None) or matched
         if selected:
             category_full = selected.name
+    # The CAT page follows the layout of the site's own pages unless
+    # --layout says which one to write.
+    page = resolve_page_style(idx, selected, args.layout)
 
     meta = ResultsMeta(
         competition=competition or "",
@@ -62,6 +66,7 @@ def _cmd_results(args: argparse.Namespace) -> int:
         supertitle=args.supertitle,
         team_count=len(teams),
         category_full=category_full,
+        page=page,
     )
 
     out = Path(args.output)
@@ -136,6 +141,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--index-url",
         default="",
         help="Competition index.htm URL to auto-fill name/date/venue + match the CAT page.",
+    )
+    rs.add_argument(
+        "--layout",
+        choices=["auto", "classic", "modern"],
+        default="auto",
+        help="Layout of the HTML page: classic FS Manager pages, the modern template, "
+        "or auto = what the --index-url page uses (classic without one).",
     )
     rs.add_argument(
         "--html-out",
