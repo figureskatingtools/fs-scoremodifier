@@ -27,10 +27,12 @@ the index.htm URL → auto-fill, Generate → PDF + HTML).
 > (`CAT###RS.htm`) is deliberately **not** branded — it reproduces the **native Swiss-Timing result-page
 > markup** (`../Styles.css`/`../Print.css`, `evt_header.jpg`, `../flags/<ABBR-UPPERCASE>.GIF` nation
 > flags, standard footer) so it drops straight into the official results directory beside the real
-> pages. A results site publishes one of **two page layouts** and the generated page follows the
-> index page it was given (`IndexMeta.layout` → `IndexMeta.page_style(category)` →
-> `ResultsMeta.page`, a `model.PageStyle`): **classic** = the stock FS Manager pages above (the
-> default, also without an index URL); **modern** = the figureskatingtools.com template
+> pages. A results site publishes one of **two page layouts**. The operator picks one (`layout=classic|modern`
+> on `generate_results`, `--layout` in the CLI; the site's selector defaults to what the fetched index
+> uses); with no choice the generated page follows the index page it was given, and without one it is
+> classic (`index_meta.resolve_page_style(idx, category, layout)` → `ResultsMeta.page`, a
+> `model.PageStyle`; a forced modern page without a modern index has white rows and no site links).
+> **classic** = the stock FS Manager pages above; **modern** = the figureskatingtools.com template
 > (`../StylesNew.css`/`../PrintNew.css` + `../fsm-modern.js`, `fsm-banner` linked to the competition's
 > home page, the category's own `TabHead<Colour>`/`Line1<Colour>` classes, the `fsm-footer` block with
 > the site's "Competition home page" and "Contact result service" links). Its caption uses `ResultsMeta.category_full` (proper-case index name, e.g. "Tulokkaat L1"),
@@ -55,7 +57,7 @@ python -m scoremodifier per-skater input.pdf -o out.pdf [--hide-non-podium-ranks
 # Results summary PDF + podium-only CAT###RS.htm (name/date/venue + CAT file from the index URL)
 python -m scoremodifier results input.pdf -o results.pdf \
   --index-url https://www.figureskatingresults.fi/results/2526/<COMP>/index.htm --category TULOKKAAT \
-  [--html-out CAT003RS.htm] [--competition … --date … --venue … --supertitle …]
+  [--html-out CAT003RS.htm] [--layout auto|classic|modern] [--competition … --date … --venue … --supertitle …]
 
 # Backend (cd infra/functions) — the function imports the repo-root scoremodifier/ package.
 # Python 3.13 only: azure-functions 2.x does not install on older interpreters. The 3.13
@@ -125,10 +127,10 @@ Four pieces:
    `split_per_skater`, derives a name from the PDF (`<segment> — <printed date>`, page-0 text), stores
    `source.pdf` + `output/per-skater.pdf` in blob storage, writes a `competitions` row + a
    `generatedpapers` row (the blob name — no link is stored), and returns a fresh 15-minute read SAS URL. **`generate_results`**
-   (POST, body = the PDF, metadata via query params `competition/date/venue/category/supertitle/catFile/indexUrl`):
+   (POST, body = the PDF, metadata via query params `competition/date/venue/category/supertitle/catFile/indexUrl/layout`):
    runs `extract_results` → `render_results_pdf` + `render_results_html`, stores `output/results.pdf`
    + `output/<CAT###RS>.htm`, writes a `competitions` row (`Tool="results"`) + a `generatedpapers` row
-   per file, returns fresh 15-minute URLs for both. `pdfFile` and `catFile` are **normalised, never
+   per file, returns fresh 15-minute URLs for both plus `htmlLayout` (the layout written, also stored as `HtmlLayout` on the row). `pdfFile` and `catFile` are **normalised, never
    rejected** (`_safe_output_filename`: last path segment only, letters/digits/space/`-`/`_`/`.`, ≤ 120
    chars, `.pdf` resp. `.htm`/`.html` enforced, fallback `results.pdf`/`results.htm` for an empty,
    dots-only or non-string value), and every output blob goes through `_output_blob`, which refuses
@@ -141,7 +143,7 @@ Four pieces:
    third site, `juhani.exdecfinland.org`, has a self-signed certificate and stays out — plus
    `fs.lintuala.fi`, which has no `www.` name) → name/date/venue
    + category `CAT###RS.htm` list + `layout` (`classic`/`modern` — which page layout the site uses,
-   and so which one `generate_results` writes when it is given the same `indexUrl`). The guard (`index_meta.fetch_index_html`): https only (a pasted
+   and so which one `generate_results` writes when it is given the same `indexUrl` and no `layout`). The guard (`index_meta.fetch_index_html`): https only (a pasted
    `http://` link on port 80 is upgraded before anything is sent), no credentials, **port 443 only**
    (also in CLI mode and on every redirect hop; `INDEX_ALLOWED_HOSTS` entries are host names — `host:443`
    means the host, any other `host:port` entry never matches), every

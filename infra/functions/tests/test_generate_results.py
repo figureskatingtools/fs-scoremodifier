@@ -135,7 +135,11 @@ def test_results_without_index(team_sample_pdf, storage):
     teams, segment = extract_results(sample_pdf)
     resp, body = _run(sample_pdf, {"competition": "Test Cup", "date": "19.09.2026", "venue": "Pori"})
     assert resp.status_code == 200, resp.get_body()
-    assert set(body) == {"id", "name", "fileName", "downloadUrl", "htmlFileName", "htmlUrl", "pages", "expiration"}
+    assert set(body) == {
+        "id", "name", "fileName", "downloadUrl", "htmlFileName", "htmlUrl", "htmlLayout", "pages", "expiration",
+    }
+    # No index page and no layout choice: the classic page.
+    assert body["htmlLayout"] == "classic"
 
     row = storage.competitions[("GLOBAL", body["id"])]
     assert row["Tool"] == "results"
@@ -144,7 +148,7 @@ def test_results_without_index(team_sample_pdf, storage):
     # No category and no catFile -> generic names; category badge falls back to the segment.
     assert body["htmlFileName"] == "results.htm"
     assert body["fileName"] == fa.RESULTS_PDF_FILENAME
-    assert row["CatFile"] == "results.htm"
+    assert row["CatFile"] == "results.htm" and row["HtmlLayout"] == "classic"
     pdf = storage.blobs[f"{folder}/output/{fa.RESULTS_PDF_FILENAME}"]
     html = storage.blobs[f"{folder}/output/results.htm"].decode("utf-8")
     assert storage.blobs[f"{folder}/source.pdf"] == sample_pdf
@@ -353,9 +357,83 @@ def test_classic_index_url_keeps_the_classic_cat_page(team_sample_pdf, storage, 
     monkeypatch.setattr(fa, "fetch_index_html", lambda url, *, allowed_hosts=None, timeout=10.0: INDEX_HTML)
     resp, body = _run(team_sample_pdf, {"indexUrl": "https://www.figureskatingresults.fi/results/2526/TEST/index.htm"})
     assert resp.status_code == 200, resp.get_body()
+    assert body["htmlLayout"] == "classic"
     row = storage.competitions[("GLOBAL", body["id"])]
     html = storage.blobs[f"{row['FolderPath']}/output/{body['htmlFileName']}"].decode()
     assert '<link href="../Styles.css"' in html and "fsm-" not in html and "StylesNew" not in html
+
+
+# ── layout: the operator's choice wins over what the index page says ──────────
+
+def _html_of(storage, body):
+    row = storage.competitions[("GLOBAL", body["id"])]
+    assert row["HtmlLayout"] == body["htmlLayout"]
+    return storage.blobs[f"{row['FolderPath']}/output/{body['htmlFileName']}"].decode()
+
+
+@pytest.mark.parametrize("index_html, layout, expected", [
+    (None, "", "classic"),                    # nothing fetched, nothing chosen
+    (None, "classic", "classic"),
+    (None, "modern", "modern"),               # new layout without an index page
+    (INDEX_HTML, "", "classic"),              # follows the fetched site
+    (INDEX_HTML, "modern", "modern"),         # ...unless told otherwise
+    (MODERN_INDEX_HTML, "", "modern"),
+    (MODERN_INDEX_HTML, "modern", "modern"),
+    (MODERN_INDEX_HTML, "classic", "classic"),
+    (MODERN_INDEX_HTML, " Modern ", "modern"),  # normalised
+    (MODERN_INDEX_HTML, "auto", "modern"),      # not a layout: follow the index
+    (INDEX_HTML, "newest", "classic"),
+])
+def test_layout_choice(team_sample_pdf, storage, monkeypatch, index_html, layout, expected):
+    monkeypatch.setattr(fa, "fetch_index_html", lambda url, *, allowed_hosts=None, timeout=10.0: index_html)
+    params = {"catFile": "CAT002RS.htm"}
+    if index_html is not None:
+        params["indexUrl"] = "https://fs.lintuala.fi/results/season2627/TEST/"
+    if layout:
+        params["layout"] = layout
+    resp, body = _run(team_sample_pdf, params)
+    assert resp.status_code == 200, resp.get_body()
+    assert body["htmlLayout"] == expected and body["htmlFileName"] == "CAT002RS.htm"
+    html = _html_of(storage, body)
+    if expected == "classic":
+        assert '<link href="../Styles.css"' in html and "fsm-" not in html and "StylesNew" not in html
+        return
+    assert '<link href="../StylesNew.css"' in html and '<footer class="fsm-footer">' in html
+    if index_html is MODERN_INDEX_HTML:
+        # The index knows the category's colour and the site's links.
+        assert '<tr class="TabHeadRed">' in html
+        assert '<a href="https://club.example/cup?a=1&amp;b=2">Competition home page</a>' in html
+    else:
+        # A classic index page, or none: white rows, no site links.
+        assert '<tr class="TabHeadWhite">' in html
+        assert "Competition home page" not in html and "Contact result service" not in html
+        assert '<tr><td><img class="fsm-banner"' in html
+
+
+def test_modern_layout_survives_a_failed_index_fetch(team_sample_pdf, storage, monkeypatch):
+    def boom(url, *, allowed_hosts=None, timeout=10.0):
+        raise index_meta.IndexFetchError("timeout")
+
+    monkeypatch.setattr(fa, "fetch_index_html", boom)
+    resp, body = _run(team_sample_pdf, {"indexUrl": "https://fs.lintuala.fi/x/", "layout": "modern", "catFile": "CAT002RS.htm"})
+    assert resp.status_code == 200
+    assert body["htmlLayout"] == "modern"
+    assert '<link href="../StylesNew.css"' in _html_of(storage, body)
+
+
+def test_resolve_page_style():
+    modern = index_meta.parse_index_html(MODERN_INDEX_HTML)
+    classic = index_meta.parse_index_html(INDEX_HTML)
+    red = modern.categories[1]
+    assert index_meta.resolve_page_style(None) == PageStyle()
+    assert index_meta.resolve_page_style(None, None, "modern") == PageStyle(layout="modern")
+    assert index_meta.resolve_page_style(classic, classic.categories[0]) == PageStyle()
+    assert index_meta.resolve_page_style(classic, classic.categories[0], "modern") == PageStyle(layout="modern")
+    assert index_meta.resolve_page_style(modern, red, "classic") == PageStyle()
+    assert index_meta.resolve_page_style(modern, red) == modern.page_style(red) == PageStyle(
+        layout="modern", color="Red", home_url=modern.home_url, contact_url=modern.contact_url)
+    assert [index_meta.normalize_layout(v) for v in ("classic", "MODERN ", "auto", "", None, 3)] == \
+        ["classic", "modern", "", "", "", ""]
 
 
 def test_index_url_failure_degrades_to_operator_fields(team_sample_pdf, monkeypatch):

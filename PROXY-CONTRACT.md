@@ -88,7 +88,9 @@ record `id` that is not 1–64 letters, digits, `-` or `_` is an unknown record
 layout}`; `layout` is `classic` (stock FS Manager pages) or `modern` (the
 figureskatingtools.com template) — the layout of the site's own pages, which
 the `CAT###RS.htm` from `generate_results` follows when it gets the same
-`indexUrl` (without one it is classic). It answers 400 with a fixed message (it names the supported sites;
+`indexUrl` (without one it is classic). `generate_results` takes an optional
+`layout=classic|modern` that overrides this (any other value = follow the
+index), and answers the layout it wrote as `htmlLayout`. It answers 400 with a fixed message (it names the supported sites;
 the URL is never echoed) for a
 link that is not `https` (an `http://` link on port 80 is upgraded), carries
 credentials or any port but 443, or is not on `INDEX_ALLOWED_HOSTS` (host

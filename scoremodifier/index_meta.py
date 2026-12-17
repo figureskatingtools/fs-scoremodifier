@@ -83,17 +83,38 @@ class IndexMeta:
     home_url: str = ""
     contact_url: str = ""
 
-    def page_style(self, category: Category | None = None) -> PageStyle:
+    def page_style(self, category: Category | None = None, layout: str = "") -> PageStyle:
         """The style for a ``CAT###RS.htm`` generated for ``category`` so that
-        it matches this site: classic unless the index page is modern."""
-        if self.layout != LAYOUT_MODERN:
-            return PageStyle()
-        return PageStyle(
-            layout=LAYOUT_MODERN,
-            color=(category.color if category else "") or "White",
-            home_url=self.home_url,
-            contact_url=self.contact_url,
-        )
+        it matches this site: classic unless the index page is modern.
+        ``layout`` ("classic" / "modern") overrides what the page says."""
+        return resolve_page_style(self, category, layout)
+
+
+def normalize_layout(value) -> str:
+    """"classic" or "modern" for an operator's explicit choice, "" (= follow
+    the index page) for anything else — a blank, "auto", a typo."""
+    value = value.strip().lower() if isinstance(value, str) else ""
+    return value if value in (LAYOUT_CLASSIC, LAYOUT_MODERN) else ""
+
+
+def resolve_page_style(idx: IndexMeta | None, category: Category | None = None, layout: str = "") -> PageStyle:
+    """The style of the generated ``CAT###RS.htm``.
+
+    ``layout`` is the operator's choice: "classic" or "modern" is used as
+    given, anything else follows the index page (``idx.layout``), and without
+    an index page that is classic. A modern page takes what the index knows —
+    the category's colour and the site's home / contact links; what it does
+    not know (no index, a classic index) is White and left out.
+    """
+    chosen = normalize_layout(layout) or (idx.layout if idx is not None else LAYOUT_CLASSIC)
+    if chosen != LAYOUT_MODERN:
+        return PageStyle()
+    return PageStyle(
+        layout=LAYOUT_MODERN,
+        color=(category.color if category else "") or "White",
+        home_url=idx.home_url if idx is not None else "",
+        contact_url=idx.contact_url if idx is not None else "",
+    )
 
 
 def _clean(html: str) -> str:

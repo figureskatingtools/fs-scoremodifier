@@ -8,7 +8,9 @@ from .index_meta import (
     IndexUrlRejected,
     fetch_index_html,
     match_category,
+    normalize_layout,
     parse_index_html,
+    resolve_page_style,
 )
 from .model import PageStyle, ResultsMeta, TeamResult, podium_teams, skating_order
 from .per_skater import (
@@ -38,4 +40,6 @@ __all__ = [
     "IndexFetchError",
     "IndexUrlRejected",
     "match_category",
+    "normalize_layout",
+    "resolve_page_style",
 ]
